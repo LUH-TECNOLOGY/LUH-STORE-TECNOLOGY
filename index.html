@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mi tienda de apps</title>
+<style>
+:root{color-scheme:light;--bg:#eef1f8;--card:#fff;--ink:#17203a;--line:#d5dbea}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10162a;--card:#1a2239;--ink:#eef1fb;--line:#2e3857}}
+body{margin:0 auto;max-width:40rem;padding:1.5rem 1rem;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+button,input,a.b{font:inherit;padding:.6rem 1rem;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none}
+form{display:grid;gap:.5rem}
+.card{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;background:var(--card);border-radius:16px;padding:1rem;margin:.6rem 0}
+.card img,#logo{width:3.5rem;height:3.5rem;border-radius:26%;object-fit:cover}
+.card div{flex:1;min-width:10rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><img id="logo" alt="" hidden><h1 id="titulo">Mi tienda de apps</h1></header>
+<p id="estado">Cargando…</p>
+<button id="entrar" hidden>Registrarme o entrar con Google</button>
+<button id="salir" hidden>Cerrar sesión</button>
+<div id="apps"></div>
+<section id="panel" hidden>
+<h2>Panel de control</h2>
+<h3>Configuración de la tienda</h3>
+<form id="cfg">
+<input id="tienda" placeholder="Nombre de la tienda" required maxlength="60">
+<label>Logotipo <input id="logofile" type="file" accept="image/*"></label>
+<button>Guardar configuración</button>
+</form>
+<h3>Nueva app</h3>
+<form id="f">
+<input id="nombre" placeholder="Nombre de la app" required>
+<input id="desc" placeholder="Descripción corta">
+<input id="url" type="url" pattern="https://.*" placeholder="https://…" required>
+<label>Imagen del icono <input id="icono" type="file" accept="image/*"></label>
+<button>Agregar app</button>
+</form>
+<h3>Usuarios</h3>
+<div id="users"></div>
+</section>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
+import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,collection,onSnapshot} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+
+// 1. Pega aquí la configuración de tu proyecto Firebase
+const config={apiKey:"AIzaSyCXESn6-0ARkLs9K0M6QfcQ4VojXB-vMO0",authDomain:"luh-store.firebaseapp.com",projectId:"luh-store",appId:"1:203636083767:web:45b9bcae5c41d9b69883b2"};
+// 2. Tu correo de Google (el mismo que en firestore.rules)
+const ADMIN="tecnologyluh@gmail.com";
+
+const $=id=>document.getElementById(id);
+if(!config.apiKey){$("estado").textContent="Falta pegar la configuración de Firebase.";throw new Error("sin configuración")}
+const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app);
+let paradas=[];
+const esImg=v=>String(v||"").startsWith("data:image/");
+// Reduce la imagen a 192 px para guardarla en la base de datos
+async function reducir(file){
+ const b=await createImageBitmap(file),k=Math.min(1,192/Math.max(b.width,b.height)),c=document.createElement("canvas");
+ c.width=Math.round(b.width*k)||1;c.height=Math.round(b.height*k)||1;
+ c.getContext("2d").drawImage(b,0,0,c.width,c.height);return c.toDataURL("image/png");
+}
+onSnapshot(doc(db,"config","tienda"),s=>{
+ const t=s.data()||{},n=t.nombre||"Mi tienda de apps";
+ $("titulo").textContent=document.title=n;$("tienda").value=n;
+ $("logo").hidden=!esImg(t.logo);if(esImg(t.logo))$("logo").src=t.logo;
+},()=>{});
+$("cfg").onsubmit=async e=>{
+ e.preventDefault();
+ try{
+  const d={nombre:$("tienda").value.trim()},f=$("logofile").files[0];
+  if(f)d.logo=await reducir(f);
+  await setDoc(doc(db,"config","tienda"),d,{merge:true});$("logofile").value="";alert("Configuración guardada");
+ }catch(err){fallo()}
+};
+const fallo=()=>$("estado").textContent="Algo falló. Revisa tu conexión e inténtalo de nuevo.";
+const boton=(t,fn)=>{const b=document.createElement("button");b.textContent=t;b.onclick=()=>fn().catch(fallo);return b};
+function tarjeta(titulo,texto,...extra){
+ const c=document.createElement("div"),d=document.createElement("div"),h=document.createElement("strong"),p=document.createElement("div");
+ c.className="card";h.textContent=titulo;p.textContent=texto;d.append(h,p);c.append(d,...extra);return c;
+}
+function verApps(admin){
+ paradas.push(onSnapshot(collection(db,"apps"),s=>{
+  $("apps").replaceChildren(...s.docs.map(x=>{
+   const a=x.data(),l=document.createElement("a");l.className="b";l.textContent="Abrir";l.href=a.url;l.target="_blank";l.rel="noopener";
+   const t=tarjeta(a.nombre,a.desc,l,...(admin?[boton("Borrar",async()=>{if(confirm("¿Borrar "+a.nombre+"?"))await deleteDoc(x.ref)})]:[]));
+   if(esImg(a.icono)){const i=document.createElement("img");i.src=a.icono;i.alt="";t.prepend(i)}
+   return t;
+  }));
+  $("estado").textContent=s.empty?"Todavía no hay apps.":"";
+ },fallo));
+}
+function verUsuarios(){
+ paradas.push(onSnapshot(collection(db,"users"),s=>{
+  $("users").replaceChildren(...s.docs.map(x=>{const u=x.data();
+   return tarjeta(u.nombre,u.email+(u.aprobado?" (autorizado)":" (pendiente)"),
+    boton(u.aprobado?"Quitar acceso":"Autorizar",()=>updateDoc(x.ref,{aprobado:!u.aprobado})));
+  }));
+ },fallo));
+}
+$("entrar").onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(fallo);
+$("salir").onclick=()=>signOut(auth);
+onAuthStateChanged(auth,async user=>{
+ paradas.forEach(p=>p());paradas=[];
+ $("apps").replaceChildren();$("users").replaceChildren();
+ $("entrar").hidden=!!user;$("salir").hidden=!user;$("panel").hidden=true;
+ if(!user){$("estado").textContent="Regístrate para pedir acceso.";return}
+ try{
+  if(user.email===ADMIN){$("panel").hidden=false;verUsuarios();verApps(true);return}
+  const ref=doc(db,"users",user.uid);
+  if(!(await getDoc(ref)).exists())await setDoc(ref,{nombre:user.displayName||"Sin nombre",email:user.email,aprobado:false});
+  let viendo=false;
+  paradas.push(onSnapshot(ref,s=>{
+   const ok=s.data()?.aprobado===true;
+   if(ok&&!viendo){viendo=true;verApps(false)}
+   else if(!ok){if(viendo)location.reload();$("estado").textContent="Tu solicitud está pendiente de autorización."}
+  },fallo));
+ }catch(e){fallo()}
+});
+$("f").onsubmit=async e=>{
+ e.preventDefault();
+ try{
+  const f=$("icono").files[0];
+  await addDoc(collection(db,"apps"),{nombre:$("nombre").value,desc:$("desc").value,url:$("url").value,icono:f?await reducir(f):""});$("f").reset()
+ }catch(err){fallo()}
+};
+</script>
+</body>
+</html>
