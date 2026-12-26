@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function admin() {
+      return request.auth != null
+        && request.auth.token.email == 'tecnologyluh@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+    function aprobado() {
+      return request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.aprobado == true;
+    }
+    match /users/{uid} {
+      allow read: if admin() || (request.auth != null && request.auth.uid == uid);
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['nombre','email','aprobado'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.aprobado == false;
+      allow update, delete: if admin();
+    }
+    match /config/{id} {
+      allow read: if true;
+      allow write: if admin();
+    }
+    match /apps/{id} {
+      allow read: if admin() || aprobado();
+      allow write: if admin();
+    }
+  }
+}
